@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Usage Tracker</title>
+<style>
+:root { color-scheme: light dark;
+  --page: light-dark(#f5f5f4, #111); --card: light-dark(#fff, #191919);
+  --text: light-dark(#191919, #efefef); --muted: light-dark(#666, #9c9c9c);
+  --line: light-dark(#e4e4e2, #303030); --track: light-dark(#cce3fd, #0e3d7e);
+  --fill: light-dark(#257de0, #338ced); --good: #0aac23; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text); font: 15px/1.45 system-ui, sans-serif; }
+main { max-width: 1000px; margin: 0 auto; padding: 32px 20px; }
+h1 { font-size: 22px; margin: 0; }
+h2 { font-size: 16px; margin: 28px 0 10px; }
+p { margin: 4px 0; }
+.muted { color: var(--muted); font-size: 13px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+.value { font-size: 28px; font-weight: 600; }
+.track { height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; margin: 8px 0; }
+.track div { height: 100%; width: 0; background: var(--fill); }
+#notice { margin-bottom: 12px; }
+.scroll { overflow-x: auto; padding: 0; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 10px 14px; white-space: nowrap; border-top: 1px solid var(--line); }
+thead th { border-top: 0; color: var(--muted); font-size: 13px; font-weight: 500; }
+tbody th { font-weight: 600; }
+.num { text-align: right; }
+.on::before { content: "●"; color: var(--good); margin-right: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>AI Usage Tracker</h1>
+  <p class="muted" id="updated" role="status">Loading…</p>
+  <h2>LM Studio on this Mac</h2>
+  <div class="card" id="notice" role="status" hidden></div>
+  <div class="tiles" id="tiles"></div>
+  <h2>Local models</h2>
+  <div class="card scroll"><table>
+    <thead><tr><th>Model</th><th>Status</th><th class="num">Memory</th><th class="num">Size on disk</th>
+      <th>Format</th><th class="num">Context</th></tr></thead>
+    <tbody id="models"></tbody>
+  </table></div>
+  <p class="muted" id="estimate" hidden>With more than one model loaded, memory per model is an estimate: LM Studio
+    doesn't say which process runs which model, so the biggest process is matched to the biggest model.</p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+// Same units macOS shows: memory counts in 1024s, files in 1000s
+const memory = b => b == null ? "–" : b < 2 ** 30 ? Math.round(b / 2 ** 20) + " MB" : (b / 2 ** 30).toFixed(1) + " GB";
+const disk = b => b < 1e9 ? Math.round(b / 1e6) + " MB" : (b / 1e9).toFixed(1) + " GB";
+
+function el(tag, text, className) {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  if (className) e.className = className;
+  return e;
+}
+
+function tile(label, value, percent, note) {
+  const card = el("div", "", "card"), track = el("div", "", "track"), fill = el("div", "");
+  fill.style.width = Math.min(percent || 0, 100) + "%";
+  track.append(fill);
+  card.append(el("div", label), el("div", value, "value"), track, el("div", note, "muted"));
+  return card;
+}
+
+function row(m) {
+  const tr = document.createElement("tr"), name = el("th", m.name);
+  name.scope = "row";
+  const format = [m.format?.toUpperCase(), m.quantization, m.params].filter(Boolean).join(" · ");
+  const max = m.max_context?.toLocaleString() ?? "–";
+  tr.append(name, el("td", m.loaded ? "Loaded" : "Not loaded", m.loaded ? "on" : "muted"),
+    el("td", m.loaded ? memory(m.memory) : "–", "num"), el("td", disk(m.disk), "num"), el("td", format),
+    el("td", m.loaded && m.context ? `${m.context.toLocaleString()} of ${max}` : max, "num"));
+  return tr;
+}
+
+function show({ computer, lmstudio: lm }) {
+  const loaded = lm.models.filter(m => m.loaded).length;
+  const share = lm.memory / computer.memory * 100;
+  $("tiles").replaceChildren(
+    tile("Memory", memory(lm.memory), share, `${Math.round(share)}% of this Mac's ${memory(computer.memory)}`),
+    tile("GPU", computer.gpu == null ? "–" : computer.gpu + "%", computer.gpu, "Whole Mac, all apps"),
+    tile("CPU", lm.cpu.toFixed(1) + "%", lm.cpu, "LM Studio's share of all cores"));
+  $("models").replaceChildren(...lm.models.map(row));
+  $("estimate").hidden = loaded < 2;
+  $("notice").hidden = !lm.error;
+  $("notice").textContent = !lm.running
+    ? "LM Studio isn't open. Open it to see your models."
+    : `Can't read the model list. In LM Studio, open Developer and start the local server on port 1234. (${lm.error})`;
+  $("updated").textContent = lm.error ? "" : `${loaded} of ${lm.models.length} models loaded`;
+}
+
+async function refresh() {
+  try {
+    const r = await fetch("/api/usage");
+    if (!r.ok) throw new Error(r.status);
+    show(await r.json());
+  } catch {
+    $("updated").textContent = "The tracker has stopped, so these numbers are old. Start it again to go on.";
+  }
+  setTimeout(refresh, 3000);
+}
+refresh();
+</script>
+</body>
+</html>
