@@ -22,6 +22,21 @@ p { margin: 4px 0; }
 .value { font-size: 28px; font-weight: 600; }
 .track { height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; margin: 8px 0; }
 .track div { height: 100%; width: 0; background: var(--fill); }
+.bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin: 28px 0 10px; }
+.bar h2 { margin: 0; }
+fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 14px; }
+legend { float: left; margin-right: 14px; color: var(--muted); }
+#tiles[data-view="bars"] .graph, #tiles[data-view="graphs"] .track { display: none; }
+.graph { margin: 12px 0 8px; }
+.plot { position: relative; height: 110px; margin-right: 38px; touch-action: pan-y; }
+.plot svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.plot path { vector-effect: non-scaling-stroke; fill: none; stroke: var(--line); stroke-width: 1; }
+.plot .line { stroke: var(--fill); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.plot .cross { stroke: var(--muted); }
+.plot span { position: absolute; left: calc(100% + 6px); transform: translateY(-50%); }
+.plot .tip { left: auto; top: 0; transform: none; padding: 2px 8px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--card); color: var(--text); white-space: nowrap; pointer-events: none; }
+.ends { display: flex; justify-content: space-between; margin-right: 38px; }
 #notice { margin-bottom: 12px; }
 .scroll { overflow-x: auto; padding: 0; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -36,7 +51,15 @@ tbody th { font-weight: 600; }
 <main>
   <h1>AI Usage Tracker</h1>
   <p class="muted" id="updated" role="status">Loading…</p>
-  <h2>LM Studio on this Mac</h2>
+  <div class="bar">
+    <h2>LM Studio on this Mac</h2>
+    <fieldset id="view">
+      <legend>Show</legend>
+      <label><input type="radio" name="view" value="bars"> Bars</label>
+      <label><input type="radio" name="view" value="graphs"> Graphs</label>
+      <label><input type="radio" name="view" value="both"> Both</label>
+    </fieldset>
+  </div>
   <div class="card" id="notice" role="status" hidden></div>
   <div class="tiles" id="tiles"></div>
   <h2>Local models</h2>
@@ -61,13 +84,81 @@ function el(tag, text, className) {
   return e;
 }
 
-function tile(label, value, percent, note) {
-  const card = el("div", "", "card"), track = el("div", "", "track"), fill = el("div", "");
-  fill.style.width = Math.min(percent || 0, 100) + "%";
+// shortcut: history lives in this page and clears on reload, store it in app.py when longer history is needed
+const WINDOW = 5 * 60 * 1000;
+let samples = [];  // { time, memory, gpu, cpu } in percent; null where there was no reading
+let hoverAt = null;  // how far across the graphs the pointer is, 0 to 1
+
+function tile(key, label) {
+  const card = el("div", "", "card"), value = el("div", "–", "value"), note = el("div", "", "muted");
+  const track = el("div", "", "track"), fill = el("div", ""), graph = el("div", "", "graph muted");
   track.append(fill);
-  card.append(el("div", label), el("div", value, "value"), track, el("div", note, "muted"));
-  return card;
+  graph.innerHTML = `<div class="plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img">
+    <path d="M0 0H100M0 50H100M0 100H100"/><path class="cross"/><path class="line"/></svg>
+    <span style="top:0">100%</span><span style="top:50%">50%</span><span style="top:100%">0%</span>
+    <span class="tip" hidden></span></div><div class="ends"><div>5 min ago</div><div>Now</div></div>`;
+  card.append(el("div", label), value, track, graph, note);
+  $("tiles").append(card);
+  const find = selector => graph.querySelector(selector), plot = find(".plot"), tip = find(".tip");
+  plot.onpointermove = e => {
+    const box = plot.getBoundingClientRect();
+    hoverAt = Math.min(Math.max((e.clientX - box.left) / box.width, 0), 1);
+    drawAll();
+  };
+  plot.onpointerleave = () => { hoverAt = null; drawAll(); };
+
+  return {
+    set(text, percent, noteText) {
+      value.textContent = text;
+      fill.style.width = Math.min(percent || 0, 100) + "%";
+      note.textContent = noteText;
+    },
+    draw(now) {
+      const x = s => (1 - (now - s.time) / WINDOW) * 100;
+      let path = "", pen = "M";
+      for (const s of samples) {
+        if (s[key] == null) { pen = "M"; continue; }
+        path += `${pen}${x(s).toFixed(2)} ${(100 - Math.min(s[key], 100)).toFixed(2)}`;
+        pen = "L";
+      }
+      find(".line").setAttribute("d", path);
+      const known = samples.filter(s => s[key] != null);
+      const peak = known.length ? Math.max(...known.map(s => s[key])).toFixed(1) + "%" : "no readings yet";
+      find("svg").setAttribute("aria-label", `${label} over the last 5 minutes. Highest: ${peak}`);
+
+      const near = hoverAt == null || !known.length ? null : known.reduce((a, b) =>
+        Math.abs(x(b) - hoverAt * 100) < Math.abs(x(a) - hoverAt * 100) ? b : a);
+      tip.hidden = !near;
+      find(".cross").setAttribute("d", near ? `M${x(near)} 0V100` : "");
+      if (!near) return;
+      tip.textContent = `${near[key].toFixed(1)}% at ${new Date(near.time).toLocaleTimeString()}`;
+      // Keep the label on the roomier side of the line
+      tip.style.left = x(near) < 50 ? `calc(${x(near)}% + 6px)` : "auto";
+      tip.style.right = x(near) < 50 ? "auto" : `calc(${100 - x(near)}% + 6px)`;
+    },
+  };
 }
+
+const tiles = { memory: tile("memory", "Memory"), gpu: tile("gpu", "GPU"), cpu: tile("cpu", "CPU") };
+
+function drawAll() {
+  // End at the newest reading so the line always reaches the right edge
+  const now = samples.at(-1)?.time;
+  for (const t of Object.values(tiles)) t.draw(now);
+}
+
+function record(percents) {
+  const time = Date.now();
+  samples = [...samples.filter(s => time - s.time <= WINDOW), { time, ...percents }];
+  drawAll();
+}
+
+function setView(view) {
+  $("tiles").dataset.view = view;
+  document.querySelector(`#view input[value="${view}"]`).checked = true;
+}
+$("view").onchange = e => { localStorage.view = e.target.value; setView(e.target.value); };
+setView(["bars", "graphs"].includes(localStorage.view) ? localStorage.view : "both");
 
 function row(m) {
   const tr = document.createElement("tr"), name = el("th", m.name);
@@ -83,10 +174,10 @@ function row(m) {
 function show({ computer, lmstudio: lm }) {
   const loaded = lm.models.filter(m => m.loaded).length;
   const share = lm.memory / computer.memory * 100;
-  $("tiles").replaceChildren(
-    tile("Memory", memory(lm.memory), share, `${Math.round(share)}% of this Mac's ${memory(computer.memory)}`),
-    tile("GPU", computer.gpu == null ? "–" : computer.gpu + "%", computer.gpu, "Whole Mac, all apps"),
-    tile("CPU", lm.cpu.toFixed(1) + "%", lm.cpu, "LM Studio's share of all cores"));
+  tiles.memory.set(memory(lm.memory), share, `${Math.round(share)}% of this Mac's ${memory(computer.memory)}`);
+  tiles.gpu.set(computer.gpu == null ? "–" : computer.gpu + "%", computer.gpu, "Whole Mac, all apps");
+  tiles.cpu.set(lm.cpu.toFixed(1) + "%", lm.cpu, "LM Studio's share of all cores");
+  record({ memory: share, gpu: computer.gpu, cpu: lm.cpu });
   $("models").replaceChildren(...lm.models.map(row));
   $("estimate").hidden = loaded < 2;
   $("notice").hidden = !lm.error;
@@ -102,6 +193,7 @@ async function refresh() {
     if (!r.ok) throw new Error(r.status);
     show(await r.json());
   } catch {
+    record({});
     $("updated").textContent = "The tracker has stopped, so these numbers are old. Start it again to go on.";
   }
   setTimeout(refresh, 3000);

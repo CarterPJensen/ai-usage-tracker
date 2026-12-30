@@ -6,7 +6,7 @@ This first version covers the models in [LM Studio](https://lmstudio.ai) on a Ma
 
 - which models are installed, and which are loaded
 - the memory each loaded model uses
-- LM Studio's total memory and CPU use, and the Mac's GPU use
+- LM Studio's total memory and CPU use, and the Mac's GPU use, as bars, moving graphs of the last 5 minutes, or both
 
 Claude, Grok, Gemini and other AIs are planned, and so is a second computer.
 
@@ -29,6 +29,8 @@ The dashboard opens at http://127.0.0.1:8765 and refreshes every 3 seconds. Ther
 - `index.html` is the dashboard.
 
 It only reads. It never loads models, sees chats, or sends anything off the computer.
+
+The graphs start fresh each time the page loads; no history is saved yet.
 
 Two limits come from what LM Studio and macOS report. GPU use is for the whole Mac, not LM Studio alone. When several
 models are loaded, memory per model is an estimate, because LM Studio doesn't say which process runs which model.
