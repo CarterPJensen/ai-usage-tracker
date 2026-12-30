@@ -1,7 +1,9 @@
 """AI Usage Tracker: a local dashboard. Run it, and it opens in your browser."""
+import errno
 import json
 import re
 import subprocess
+import sys
 import threading
 import time
 import webbrowser
@@ -80,15 +82,28 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+def stop_with_app(server):
+    """The Mac app holds our input open, so its end means the app has quit."""
+    sys.stdin.read()
+    server.shutdown()
+
+
 if __name__ == "__main__":
+    in_app = "--app" in sys.argv  # started by the Mac app, which has its own window
     try:
         server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    except OSError:
+    except OSError as e:
+        if e.errno != errno.EADDRINUSE:
+            raise
         print(f"Port {PORT} is in use, so the tracker is probably already open: {URL}")
-        webbrowser.open(URL)
+        if not in_app:
+            webbrowser.open(URL)
     else:
         print(f"AI Usage Tracker is running at {URL}\nPress Control-C to stop it.")
-        webbrowser.open(URL)
+        if in_app:
+            threading.Thread(target=stop_with_app, args=(server,), daemon=True).start()
+        else:
+            webbrowser.open(URL)
         threading.Thread(target=record_forever, daemon=True).start()
         try:
             server.serve_forever()
