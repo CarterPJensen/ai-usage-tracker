@@ -9,7 +9,7 @@ mkdir -p "$contents/MacOS" "$contents/Resources" "$work/icon.iconset" dist
 
 swiftc -O -swift-version 5 -target arm64-apple-macos14.5 mac/main.swift -o "$contents/MacOS/AI Usage Tracker"
 cp mac/Info.plist "$contents/"
-cp app.py history.py lmstudio.py index.html "$contents/Resources/"
+cp app.py history.py lmstudio.py index.html icon.png "$contents/Resources/"
 
 for size in 16 32 128 256 512; do
   sips -s format png -z $size $size icon.svg --out "$work/icon.iconset/icon_${size}x$size.png" >/dev/null

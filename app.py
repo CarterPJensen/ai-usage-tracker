@@ -16,6 +16,7 @@ import lmstudio
 PORT = 8765
 URL = f"http://127.0.0.1:{PORT}"
 PAGE = Path(__file__).with_name("index.html")
+ICON = Path(__file__).with_name("icon.png")
 RANGES = {"300", "3600", "86400", "604800", "2592000"}  # seconds: 5 minutes to 30 days
 save_error = None
 
@@ -28,6 +29,14 @@ def gpu_percent(ioreg_output):
     """GPU use of the whole Mac; macOS gives no per-app figure without admin rights."""
     match = re.search(r'"Device Utilization %"=(\d+)', ioreg_output)
     return int(match[1]) if match else None
+
+
+def allowed_host(host):
+    """This computer, or its private name when Tailscale passes on a request from your other devices.
+
+    Checking stops other websites from reading this through a rebound domain name.
+    """
+    return host in (f"127.0.0.1:{PORT}", f"localhost:{PORT}") or host.split(":")[0].endswith(".ts.net")
 
 
 def computer():
@@ -59,11 +68,12 @@ def record_forever():
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        # Stops other websites from reading this through a rebound domain name
-        if self.headers.get("Host") not in (f"127.0.0.1:{PORT}", f"localhost:{PORT}"):
+        if not allowed_host(self.headers.get("Host", "")):
             return self.send_error(403)
         if self.path == "/":
             self.reply("text/html; charset=utf-8", PAGE.read_bytes())
+        elif self.path == "/icon.png":
+            self.reply("image/png", ICON.read_bytes())
         elif self.path == "/api/usage":
             self.reply("application/json", json.dumps(snapshot()).encode())
         elif self.path.startswith("/api/history/") and self.path[13:] in RANGES:

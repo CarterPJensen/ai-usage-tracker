@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI Usage Tracker</title>
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="AI Usage">
+<link rel="icon" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
 <style>
 :root { color-scheme: light dark;
   --page: light-dark(#f5f5f4, #111); --card: light-dark(#fff, #191919);
@@ -251,7 +256,7 @@ async function refresh() {
     if (graph.range !== LIVE && Date.now() - loadedAt > 30000) loadHistory();
   } catch {
     record({});
-    $("updated").textContent = "The tracker has stopped, so these numbers are old. Start it again to go on.";
+    $("updated").textContent = "Can't reach the tracker, so these numbers are old. Check that it's running and that this device is connected.";
   }
   setTimeout(refresh, 3000);
 }

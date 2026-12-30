@@ -49,6 +49,12 @@ class TrackerTest(unittest.TestCase):
         self.assertEqual(result["step"], 288)
         self.assertEqual(result["series"], {"lmstudio/cpu": [[89_856, 20, 30]], "computer/gpu": [[89_856, 5, 5]]})
 
+    def test_only_this_computer_and_tailscale_names_are_allowed(self):
+        for host in ("127.0.0.1:8765", "localhost:8765", "my-mac.tail1234.ts.net", "my-mac.tail1234.ts.net:80"):
+            self.assertTrue(app.allowed_host(host), host)
+        for host in ("", "evil.example", "evil.example:8765", "ts.net.evil.example", "evil.example:.ts.net", "evilts.net"):
+            self.assertFalse(app.allowed_host(host), host)
+
     def test_gpu_percent(self):
         self.assertEqual(app.gpu_percent('{"Device Utilization %"=99,"Other"=1}'), 99)
         self.assertIsNone(app.gpu_percent(""))
