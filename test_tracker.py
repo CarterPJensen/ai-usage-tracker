@@ -1,7 +1,10 @@
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import app
+import history
 import lmstudio
 
 PS = """\
@@ -35,6 +38,16 @@ class TrackerTest(unittest.TestCase):
         with mock.patch.object(lmstudio, "fetch_models", side_effect=OSError("refused")):
             result = lmstudio.snapshot()
         self.assertEqual((result["models"], result["error"]), ([], "refused"))
+
+    def test_history_averages_and_leaves_out_old_readings(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(history, "DB", Path(folder, "new/h.db")):
+            cpu, gpu = ("lmstudio", "cpu"), ("computer", "gpu")
+            history.save({cpu: 99}, now=1000)
+            history.save({cpu: 10, gpu: None}, now=90_000)
+            history.save({cpu: 30, gpu: 5}, now=90_010)
+            result = history.read(86_400, now=90_020)
+        self.assertEqual(result["step"], 288)
+        self.assertEqual(result["series"], {"lmstudio/cpu": [[89_856, 20, 30]], "computer/gpu": [[89_856, 5, 5]]})
 
     def test_gpu_percent(self):
         self.assertEqual(app.gpu_percent('{"Device Utilization %"=99,"Other"=1}'), 99)

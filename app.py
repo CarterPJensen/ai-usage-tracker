@@ -2,15 +2,20 @@
 import json
 import re
 import subprocess
+import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import history
 import lmstudio
 
 PORT = 8765
 URL = f"http://127.0.0.1:{PORT}"
 PAGE = Path(__file__).with_name("index.html")
+RANGES = {"300", "3600", "86400", "604800", "2592000"}  # seconds: 5 minutes to 30 days
+save_error = None
 
 
 def run(*command):
@@ -23,14 +28,31 @@ def gpu_percent(ioreg_output):
     return int(match[1]) if match else None
 
 
-def snapshot():
+def computer():
     return {
-        "computer": {
-            "memory": int(run("sysctl", "-n", "hw.memsize")),
-            "gpu": gpu_percent(run("ioreg", "-r", "-d", "1", "-c", "IOAccelerator")),
-        },
-        "lmstudio": lmstudio.snapshot(),
+        "memory": int(run("sysctl", "-n", "hw.memsize")),
+        "gpu": gpu_percent(run("ioreg", "-r", "-d", "1", "-c", "IOAccelerator")),
     }
+
+
+def snapshot():
+    return {"computer": computer(), "lmstudio": lmstudio.snapshot(), "save_error": save_error}
+
+
+def record_forever():
+    global save_error
+    while True:
+        try:
+            mac, lm = computer(), lmstudio.measure()
+            history.save({
+                ("computer", "gpu"): mac["gpu"],
+                ("lmstudio", "memory"): lm["memory"] / mac["memory"] * 100,
+                ("lmstudio", "cpu"): lm["cpu"],
+            })
+            save_error = None
+        except Exception as e:  # keep recording after a passing failure; the page shows it
+            save_error = str(e)
+        time.sleep(history.INTERVAL)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -42,6 +64,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply("text/html; charset=utf-8", PAGE.read_bytes())
         elif self.path == "/api/usage":
             self.reply("application/json", json.dumps(snapshot()).encode())
+        elif self.path.startswith("/api/history/") and self.path[13:] in RANGES:
+            self.reply("application/json", json.dumps(history.read(int(self.path[13:]))).encode())
         else:
             self.send_error(404)
 
@@ -65,6 +89,7 @@ if __name__ == "__main__":
     else:
         print(f"AI Usage Tracker is running at {URL}\nPress Control-C to stop it.")
         webbrowser.open(URL)
+        threading.Thread(target=record_forever, daemon=True).start()
         try:
             server.serve_forever()
         except KeyboardInterrupt:

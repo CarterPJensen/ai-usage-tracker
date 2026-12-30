@@ -52,14 +52,25 @@ def match_memory(sizes, worker_memory):
     return result
 
 
-def snapshot():
+def measure():
+    """LM Studio's processes, and its total memory in bytes and CPU in percent."""
     ps = subprocess.run(
         ["ps", "-axo", "pid=,ppid=,%cpu=,comm="], capture_output=True, text=True, check=True
     ).stdout
     processes = app_processes(ps)
     for p in processes:
         p["memory"] = process_memory(p["pid"])
+    return {
+        "processes": processes,
+        "memory": sum(p["memory"] for p in processes),
+        # ps counts 100% per core; this is the share of the whole computer
+        "cpu": sum(p["cpu"] for p in processes) / os.cpu_count(),
+    }
 
+
+def snapshot():
+    usage = measure()
+    processes = usage["processes"]
     error = None
     try:
         raw = fetch_models()
@@ -95,8 +106,7 @@ def snapshot():
     return {
         "running": bool(processes),
         "error": error,
-        "memory": sum(p["memory"] for p in processes),
-        # ps counts 100% per core; this is the share of the whole computer
-        "cpu": sum(p["cpu"] for p in processes) / os.cpu_count(),
+        "memory": usage["memory"],
+        "cpu": usage["cpu"],
         "models": models,
     }
