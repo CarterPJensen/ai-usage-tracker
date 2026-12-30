@@ -1,4 +1,4 @@
-"""Reads LM Studio's models and resource use on a Mac. Read-only."""
+"""Reads LM Studio's models, and its resource use on a Mac. Read-only."""
 import ctypes
 import json
 import os
@@ -68,8 +68,8 @@ def measure():
     }
 
 
-def snapshot():
-    usage = measure()
+def snapshot(usage):
+    """The models, matched with the readings from measure()."""
     processes = usage["processes"]
     error = None
     try:
@@ -107,6 +107,7 @@ def snapshot():
         "running": bool(processes),
         "error": error,
         "memory": usage["memory"],
+        "gpu_memory": usage.get("gpu_memory"),
         "cpu": usage["cpu"],
         "models": models,
     }

@@ -1,10 +1,15 @@
 """Saves usage readings on this computer, outside the project folder so they never reach the repo."""
+import os
 import sqlite3
+import sys
 import time
 from contextlib import closing
 from pathlib import Path
 
-DB = Path.home() / "Library/Application Support/AI Usage Tracker/history.db"
+FOLDER = (
+    Path(os.environ["LOCALAPPDATA"]) if sys.platform == "win32" else Path.home() / "Library/Application Support"
+) / "AI Usage Tracker"
+DB = FOLDER / "history.db"
 INTERVAL = 10  # seconds between saved readings
 POINTS = 300  # most points a graph gets
 

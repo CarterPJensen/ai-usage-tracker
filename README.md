@@ -2,14 +2,14 @@
 
 A local dashboard that tracks the resource usage of the AIs on this computer.
 
-This first version covers the models in [LM Studio](https://lmstudio.ai) on a Mac:
+This first version covers the models in [LM Studio](https://lmstudio.ai) on a Mac or a Windows PC:
 
 - which models are installed, and which are loaded
 - the memory each loaded model uses
-- LM Studio's total memory and CPU use, and the Mac's GPU use, as bars, moving graphs, or both
+- LM Studio's total memory and CPU use, and the computer's GPU use, as bars, moving graphs, or both
 - saved history: the last 5 minutes, hour, 24 hours, 7 days or 30 days
 
-Claude, Grok, Gemini and other AIs are planned. So are a Windows PC as a second computer, and apps for iPhone and Windows.
+Claude, Grok, Gemini and other AIs are planned. So are both computers on one screen, and an iPhone app.
 
 ## Install the Mac app
 
@@ -23,6 +23,14 @@ with its local server running (Developer tab, port 1234).
 Open `dist/AI Usage Tracker.dmg` and drag the app to Applications. Closing the window keeps the tracker recording, and
 quitting the app stops it. The app isn't notarized by Apple, so a Mac that downloads it blocks the first open until you allow
 it in System Settings > Privacy & Security.
+
+## Install the Windows app
+
+GitHub tests and builds it after each push to `main`. Signed in to GitHub, open the newest **Windows app** run under Actions,
+and download it from Artifacts. It needs nothing else installed. It isn't signed, so Windows may warn before the first open.
+
+The tracker records while its window is open, so minimize it rather than closing it. The Windows readings are new and have not
+been checked against a real graphics card yet.
 
 ## Run it without the app
 
@@ -48,6 +56,7 @@ encrypts the connection between the devices.
 ## How it works
 
 - `lmstudio.py` reads the model list from LM Studio's local API and measures its processes.
+- `windows.py` measures LM Studio's processes and the graphics card on Windows.
 - `history.py` saves readings in a SQLite file. Each has a source and a metric, so other AIs can be added.
 - `app.py` takes the readings, and serves the page and the numbers only to this computer, and to your Tailscale devices if you turn that on.
 - `index.html` is the dashboard.
@@ -56,10 +65,10 @@ encrypts the connection between the devices.
 It only reads. It never loads models, sees chats, or sends anything to an outside service.
 
 A reading is saved every 10 seconds while the tracker runs, even with the page closed. History stays on this computer, in
-`~/Library/Application Support/AI Usage Tracker/history.db`. It holds only times and percentages, never chats. Delete that
+`~/Library/Application Support/AI Usage Tracker/history.db`, or `%LOCALAPPDATA%\AI Usage Tracker\history.db` on Windows. It holds only times and percentages, never chats. Delete that
 file to clear it.
 
-Two limits come from what LM Studio and macOS report. GPU use is for the whole Mac, not LM Studio alone. When several
+Two limits come from what LM Studio and macOS report. GPU use is for the whole computer, not LM Studio alone. When several
 models are loaded, memory per model is an estimate, because LM Studio doesn't say which process runs which model.
 
 ## Test

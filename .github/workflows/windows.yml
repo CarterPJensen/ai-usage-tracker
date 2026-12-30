@@ -1,0 +1,34 @@
+# Tests the tracker on Windows and builds the app. Download it from the run's Artifacts.
+name: Windows app
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: python -m unittest -v
+      - run: pip install pyinstaller==6.22.3 pillow==13.0.0
+      - run: >
+          pyinstaller --onefile --noconsole --name "AI Usage Tracker" --icon icon.png
+          --add-data "index.html;." --add-data "icon.png;." app.py
+      - name: Check that the app starts
+        shell: pwsh
+        run: |
+          $app = Start-Process "dist/AI Usage Tracker.exe" -PassThru
+          $page = Invoke-WebRequest http://127.0.0.1:8765/api/usage -MaximumRetryCount 20 -RetryIntervalSec 2
+          Invoke-WebRequest http://127.0.0.1:8765/ | Out-Null
+          Invoke-WebRequest http://127.0.0.1:8765/icon.png | Out-Null
+          if (($page.Content | ConvertFrom-Json).computer.name -ne "PC") { throw "Wrong readings: $($page.Content)" }
+          taskkill /T /F /PID $app.Id
+      - uses: actions/upload-artifact@v7
+        with:
+          name: AI Usage Tracker for Windows
+          path: dist/AI Usage Tracker.exe

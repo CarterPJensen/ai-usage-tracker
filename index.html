@@ -60,7 +60,7 @@ tbody th { font-weight: 600; }
   <h1>AI Usage Tracker</h1>
   <p class="muted" id="updated" role="status">Loading…</p>
   <div class="bar">
-    <h2>LM Studio on this Mac</h2>
+    <h2 id="where">LM Studio</h2>
     <div class="controls">
     <label id="rangeLabel"><span class="muted">Time</span> <select id="range">
       <option value="300">5 minutes, live</option>
@@ -106,7 +106,7 @@ function el(tag, text, className) {
 const LIVE = 300;
 const AGO = { 300: "5 min ago", 3600: "1 hour ago", 86400: "24 hours ago", 604800: "7 days ago", 2592000: "30 days ago" };
 // Each graph's points are [time in ms, average percent, highest percent]; null marks a break in the line
-let graph = { range: LIVE, end: 0, gap: 0, points: { memory: [], gpu: [], cpu: [] } };
+let graph = { range: LIVE, end: 0, gap: 0, points: { memory: [], gpuMemory: [], gpu: [], cpu: [] } };
 let loadedAt = 0;
 let hoverAt = null;  // how far across the graphs the pointer is, 0 to 1
 
@@ -119,6 +119,7 @@ function tile(key, label) {
     <span style="top:0">100%</span><span style="top:50%">50%</span><span style="top:100%">0%</span>
     <span class="tip" hidden></span></div><div class="ends"><div class="start"></div><div>Now</div></div>`;
   card.append(el("div", label), value, track, box, note);
+  card.hidden = key === "gpuMemory";  // only PCs keep it apart from other memory
   $("tiles").append(card);
   const find = selector => box.querySelector(selector), plot = find(".plot"), tip = find(".tip");
   plot.onpointermove = e => {
@@ -130,6 +131,7 @@ function tile(key, label) {
 
   return {
     set(text, percent, noteText) {
+      card.hidden = false;
       value.textContent = text;
       fill.style.width = Math.min(percent || 0, 100) + "%";
       note.textContent = noteText;
@@ -171,7 +173,7 @@ function tile(key, label) {
   };
 }
 
-const tiles = { memory: tile("memory", "Memory"), gpu: tile("gpu", "GPU"), cpu: tile("cpu", "CPU") };
+const tiles = { memory: tile("memory", "Memory"), gpuMemory: tile("gpuMemory", "GPU memory"), gpu: tile("gpu", "GPU"), cpu: tile("cpu", "CPU") };
 
 function drawAll() {
   for (const t of Object.values(tiles)) t.draw();
@@ -199,7 +201,7 @@ async function loadHistory() {
     const points = name => (series[name] || []).map(([time, average, highest]) => [time * 1000, average, highest]);
     // Browsers slow a hidden tab to one reading a minute, so the live graph bridges gaps that long
     graph = { range, end: Date.now(), gap: range === LIVE ? 90000 : step * 2500,
-      points: { memory: points("lmstudio/memory"), gpu: points("computer/gpu"), cpu: points("lmstudio/cpu") } };
+      points: { memory: points("lmstudio/memory"), gpuMemory: points("lmstudio/gpu_memory"), gpu: points("computer/gpu"), cpu: points("lmstudio/cpu") } };
     $("historyNote").textContent = range === LIVE ? ""
       : "The line is the average and the shading reaches the highest reading. Gaps are times the tracker wasn't running.";
     drawAll();
@@ -233,10 +235,14 @@ function row(m) {
 function show({ computer, lmstudio: lm, save_error }) {
   const loaded = lm.models.filter(m => m.loaded).length;
   const share = lm.memory / computer.memory * 100;
-  tiles.memory.set(memory(lm.memory), share, `${Math.round(share)}% of this Mac's ${memory(computer.memory)}`);
-  tiles.gpu.set(computer.gpu == null ? "–" : computer.gpu + "%", computer.gpu, "Whole Mac, all apps");
+  const gpuShare = computer.gpu_memory ? lm.gpu_memory / computer.gpu_memory * 100 : null;
+  $("where").textContent = `LM Studio on this ${computer.name}`;
+  tiles.memory.set(memory(lm.memory), share, `${Math.round(share)}% of this ${computer.name}'s ${memory(computer.memory)}`);
+  if (gpuShare != null) tiles.gpuMemory.set(memory(lm.gpu_memory), gpuShare,
+    `${Math.round(gpuShare)}% of the graphics card's ${memory(computer.gpu_memory)}`);
+  tiles.gpu.set(computer.gpu == null ? "–" : Math.round(computer.gpu) + "%", computer.gpu, `Whole ${computer.name}, all apps`);
   tiles.cpu.set(lm.cpu.toFixed(1) + "%", lm.cpu, "LM Studio's share of all cores");
-  record({ memory: share, gpu: computer.gpu, cpu: lm.cpu });
+  record({ memory: share, gpuMemory: gpuShare, gpu: computer.gpu, cpu: lm.cpu });
   $("saveError").hidden = !save_error;
   $("saveError").textContent = `Usage history isn't being saved right now. (${save_error})`;
   $("models").replaceChildren(...lm.models.map(row));
